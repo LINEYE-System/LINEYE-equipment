@@ -1,10 +1,23 @@
 package com.lineye.equipment.simulator;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lineye.equipment.client.EquipmentApiClient;
 import com.lineye.equipment.data.RunRepository;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Random;
+
+import com.lineye.equipment.data.SequenceStore;
+import com.lineye.equipment.dto.CommandAckRequest;
+import com.lineye.equipment.dto.StepRequest;
+import com.lineye.equipment.dto.TighteningRunRequest;
+
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.UUID;
 
 public class VirtualEquipment {
 
@@ -22,7 +35,15 @@ public class VirtualEquipment {
 
     private long productSequence = 0;
 
-    public VirtualEquipment(String machineId, RunRepository repository, double faultProbability) {
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    private final SequenceStore sequenceStore;
+
+    private final EquipmentApiClient apiClient;
+
+    private String state = "STOPPED";
+
+    public VirtualEquipment(String machineId, RunRepository repository, double faultProbability, EquipmentApiClient apiClient) throws IOException{
 
         if (faultProbability < 0 || faultProbability > 1) {
             throw new IllegalArgumentException(
@@ -34,17 +55,21 @@ public class VirtualEquipment {
         this.repository = repository;
         this.faultProbability = faultProbability;
         this.faultConditions = repository.getFaultConditions();
+        this.sequenceStore = new SequenceStore(
+                Path.of("data/runtime", machineId + "-sequence.txt")
+        );
+        this.apiClient = apiClient;
     }
 
     public void runProduct()
-            throws InterruptedException {
+            throws IOException, InterruptedException {
 
         checkFaultOccurrence();
 
         List<JsonNode> runs =
                 repository.selectProduct(condition);
 
-        String productId = machineId + "-P" + (++productSequence);
+        String productId = "P-" + UUID.randomUUID();
 
         System.out.println("제품 생산 시작: " + productId);
         System.out.println("현재 실험 조건: " + condition);
@@ -62,8 +87,9 @@ public class VirtualEquipment {
     }
 
     private void tighten(String productId, JsonNode run)
-            throws InterruptedException {
+            throws IOException, InterruptedException {
 
+        String startedAt = OffsetDateTime.now().toString();
         String position = run.get("position").asText();
 
         System.out.println("체결 시작: " + position);
@@ -91,26 +117,18 @@ public class VirtualEquipment {
 
         Thread.sleep(Math.max(0, totalMs - elapsedMs));
 
-        System.out.println("체결 완료: " + position);
-        System.out.println("제품 ID: " + productId);
-        System.out.println(run.toPrettyString());
-    }
+        String endedAt = OffsetDateTime.now().toString();
 
-    public void simulateFault(String faultCondition) {
-
-        if ("NORMAL".equals(faultCondition)
-                || !repository.hasCondition(faultCondition)) {
-
-            throw new IllegalArgumentException(
-                    "잘못된 이상 조건: " + faultCondition
-            );
-        }
-
-        this.condition = faultCondition;
-
-        System.out.println(
-                "[이상 발생] " + machineId + ": " + condition
+        TighteningRunRequest request = createRequest(
+                productId,
+                run,
+                startedAt,
+                endedAt
         );
+
+        System.out.println("체결 완료: " + position);
+        System.out.println(mapper.valueToTree(request).toPrettyString());
+        apiClient.sendRun(request);
     }
 
     public void simulateRecovery() {
@@ -144,5 +162,111 @@ public class VirtualEquipment {
 
             simulateFault(fault);
         }
+    }
+
+    public void simulateFault(String faultCondition) {
+
+        if ("NORMAL".equals(faultCondition)
+                || !repository.hasCondition(faultCondition)) {
+
+            throw new IllegalArgumentException(
+                    "잘못된 이상 조건: " + faultCondition
+            );
+        }
+
+        this.condition = faultCondition;
+
+        System.out.println(
+                "[이상 발생] " + machineId + ": " + condition
+        );
+    }
+
+    private TighteningRunRequest createRequest(
+            String productId,
+            JsonNode run,
+            String startedAt,
+            String endedAt
+    ) throws IOException{
+
+        List<StepRequest> steps = new ArrayList<>();
+
+        for (JsonNode step : run.get("steps")) {
+
+            StepRequest stepRequest =
+                    mapper.convertValue(step, StepRequest.class);
+
+            steps.add(stepRequest);
+        }
+
+        return new TighteningRunRequest(
+                UUID.randomUUID().toString(),
+                machineId,
+                productId,
+                sequenceStore.next(),
+                run.get("position").asText(),
+                "PRODUCTION",
+                startedAt,
+                endedAt,
+                run.get("result").asText(),
+                nullableDouble(run.get("finalTorqueNm")),
+                nullableDouble(run.get("finalAngleDeg")),
+                nullableDouble(run.get("totalTimeSec")),
+                steps
+        );
+    }
+
+    private Double nullableDouble(JsonNode node) {
+
+        if (node == null || node.isNull()) {
+            return null;
+        }
+
+        return node.asDouble();
+    }
+
+    public boolean isRunning() {
+        return "RUNNING".equals(state);
+    }
+
+    public CommandAckRequest executeCommand(String command) {
+
+        String status = "APPLIED";
+        String reason = null;
+
+        switch (command) {
+
+            case "START" -> {
+                if ("STOPPED".equals(state)) {
+                    state = "RUNNING";
+                } else {
+                    status = "FAILED";
+                    reason = "이미 가동 중인 설비입니다.";
+                }
+            }
+
+            case "STOP" -> {
+                if ("RUNNING".equals(state)) {
+                    state = "STOPPED";
+                } else {
+                    status = "FAILED";
+                    reason = "이미 중단된 설비입니다.";
+                }
+            }
+
+            default -> {
+                status = "FAILED";
+                reason = "지원하지 않는 명령입니다.";
+            }
+        }
+
+        System.out.println("명령: " + command);
+        System.out.println("현재 가동 상태: " + state);
+
+        return new CommandAckRequest(
+                status,
+                state,
+                OffsetDateTime.now().toString(),
+                reason
+        );
     }
 }
