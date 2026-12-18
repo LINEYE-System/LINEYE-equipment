@@ -11,6 +11,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
 public class Main {
 
     public static void main(String[] args) throws Exception {
@@ -31,31 +35,76 @@ public class Main {
 
         Map<String, CommandAckRequest> processedCommands = new HashMap<>();
 
-        while (true) {
+        ExecutorService productionExecutor = Executors.newSingleThreadExecutor();
+        Future<Void> productionFuture = null;
+        EquipmentCommand pendingStop = null;
 
-            List<EquipmentCommand> commands =
-                    apiClient.getCommands("EQ-01");
+        try{
+            while (true) {
 
-            for (EquipmentCommand command : commands) {
-
-                CommandAckRequest ack =
-                        processedCommands.get(command.commandId());
-
-                if (ack == null) {
-
-                    ack = equipment.executeCommand(command.command());
-
-                    processedCommands.put(command.commandId(), ack);
+                //작업이 들어갔고, 종료되었다면
+                if(productionFuture != null && productionFuture.isDone()) {
+                    productionFuture.get();
+                    productionFuture = null;
                 }
 
-                apiClient.sendAck(command.commandId(), ack);
-            }
+                List<EquipmentCommand> commands =
+                        apiClient.getCommands("EQ-01");
 
-            if (equipment.isRunning()) {
-                equipment.runProduct();
-            }
+                System.out.println("[폴링] 명령 조회 완료");
 
-            Thread.sleep(1000);
+                for (EquipmentCommand command : commands) {
+
+                    CommandAckRequest ack =
+                            processedCommands.get(command.commandId());
+
+                    if (ack != null) {
+
+                        apiClient.sendAck(command.commandId(), ack);
+
+                        continue;
+                    }
+
+                    if(pendingStop != null) {
+                        continue;
+                    }
+
+                    if("STOP".equals(command.command()) && productionFuture != null) {
+                        pendingStop = command;
+
+                        System.out.println("[중단 요청] 현재 제품 완료 후 중단합니다.");
+
+                        continue;
+                    }
+
+                    ack = equipment.executeCommand(command.command());
+                    processedCommands.put(command.commandId(), ack);
+                    apiClient.sendAck(command.commandId(), ack);
+                }
+
+                if(pendingStop != null && productionFuture == null) {
+                    CommandAckRequest ack = equipment.executeCommand(pendingStop.command());
+
+                    processedCommands.put(pendingStop.commandId(), ack);
+
+                    apiClient.sendAck(pendingStop.commandId(), ack);
+
+                    pendingStop = null;
+                }
+
+                if (equipment.isRunning() && pendingStop == null && productionFuture == null) {
+                    productionFuture = productionExecutor.submit(() -> {
+                        equipment.runProduct();
+                        return null;
+                    });
+                }
+
+                Thread.sleep(1000);
+            }
+        } finally {
+            productionExecutor.shutdown();
         }
+
+
     }
 }
