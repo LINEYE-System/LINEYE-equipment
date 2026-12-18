@@ -1,9 +1,15 @@
 package com.lineye.equipment;
 
+import com.lineye.equipment.client.EquipmentApiClient;
 import com.lineye.equipment.data.RunRepository;
+import com.lineye.equipment.dto.CommandAckRequest;
+import com.lineye.equipment.dto.EquipmentCommand;
 import com.lineye.equipment.simulator.VirtualEquipment;
 
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public class Main {
 
@@ -14,30 +20,41 @@ public class Main {
                 Path.of("data/processed/pools.json")
         );
 
+        EquipmentApiClient apiClient =
+                new EquipmentApiClient(
+                        "http://localhost:8081",
+                        "mock-key"
+                );
+
         VirtualEquipment equipment =
-                new VirtualEquipment("EQ-01", repository, 1);
+                new VirtualEquipment("EQ-01", repository, 0, apiClient);
 
-// 정상 제품 2개 생산
-        for (int i = 0; i < 15; i++) {
-            equipment.runProduct();
-            Thread.sleep(1000);
-        }
+        Map<String, CommandAckRequest> processedCommands = new HashMap<>();
 
-// 나사산 변형 발생
-        equipment.simulateFault("101_deformed-thread");
+        while (true) {
 
-// 이상 조건 제품 3개 생산
-        for (int i = 0; i < 3; i++) {
-            equipment.runProduct();
-            Thread.sleep(1000);
-        }
+            List<EquipmentCommand> commands =
+                    apiClient.getCommands("EQ-01");
 
-// 정상 상태 복구
-        equipment.simulateRecovery();
+            for (EquipmentCommand command : commands) {
 
-// 정상 제품 2개 생산
-        for (int i = 0; i < 2; i++) {
-            equipment.runProduct();
+                CommandAckRequest ack =
+                        processedCommands.get(command.commandId());
+
+                if (ack == null) {
+
+                    ack = equipment.executeCommand(command.command());
+
+                    processedCommands.put(command.commandId(), ack);
+                }
+
+                apiClient.sendAck(command.commandId(), ack);
+            }
+
+            if (equipment.isRunning()) {
+                equipment.runProduct();
+            }
+
             Thread.sleep(1000);
         }
     }
