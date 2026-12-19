@@ -39,6 +39,10 @@ public class Main {
 
         ExecutorService productionExecutor = Executors.newSingleThreadExecutor();
         Future<Void> productionFuture = null;
+
+        ExecutorService sendExecutor = Executors.newSingleThreadExecutor();
+        Future<Void> sendFuture = null;
+
         EquipmentCommand pendingStop = null;
 
         try{
@@ -59,6 +63,29 @@ public class Main {
                     } finally {
                         productionFuture = null;
                     }
+                }
+
+                if (sendFuture != null && sendFuture.isDone()) {
+                    try {
+                        sendFuture.get();
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause();
+
+                        if (cause instanceof IOException) {
+                            System.err.println("[결과 전송 오류] " + cause);
+                        } else {
+                            throw e;
+                        }
+                    } finally {
+                        sendFuture = null;
+                    }
+                }
+
+                if (sendFuture == null) {
+                    sendFuture = sendExecutor.submit(() -> {
+                        equipment.sendPendingRuns();
+                        return null;
+                    });
                 }
 
                 List<EquipmentCommand> commands;
@@ -126,6 +153,7 @@ public class Main {
             }
         } finally {
             productionExecutor.shutdown();
+            sendExecutor.shutdown();
         }
 
 

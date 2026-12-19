@@ -3,6 +3,7 @@ package com.lineye.equipment.simulator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.lineye.equipment.client.EquipmentApiClient;
+import com.lineye.equipment.data.PendingRunStore;
 import com.lineye.equipment.data.RunRepository;
 
 import java.io.IOException;
@@ -33,11 +34,10 @@ public class VirtualEquipment {
 
     private int normalProductsRemaining = 3;
 
-    private long productSequence = 0;
-
     private final ObjectMapper mapper = new ObjectMapper();
 
     private final SequenceStore sequenceStore;
+    private final PendingRunStore pendingRunStore;
 
     private final EquipmentApiClient apiClient;
 
@@ -57,6 +57,9 @@ public class VirtualEquipment {
         this.faultConditions = repository.getFaultConditions();
         this.sequenceStore = new SequenceStore(
                 Path.of("data/runtime", machineId + "-sequence.txt")
+        );
+        this.pendingRunStore = new PendingRunStore(
+                Path.of("data/runtime/pending", machineId)
         );
         this.apiClient = apiClient;
     }
@@ -84,6 +87,22 @@ public class VirtualEquipment {
         }
 
         System.out.println("제품 생산 완료: " + productId);
+    }
+
+    public void sendPendingRuns() throws IOException, InterruptedException {
+        List<TighteningRunRequest> pendingRuns =
+                pendingRunStore.loadAll();
+
+        for (TighteningRunRequest request : pendingRuns) {
+            System.out.println(
+                    "[저장 결과 전송] 순번: " + request.sequence()
+                            + " / eventId: " + request.eventId()
+            );
+
+            apiClient.sendRun(request);
+
+            pendingRunStore.delete(request.eventId());
+        }
     }
 
     private void tighten(String productId, JsonNode run)
@@ -128,7 +147,8 @@ public class VirtualEquipment {
 
         System.out.println("체결 완료: " + position);
         System.out.println(mapper.valueToTree(request).toPrettyString());
-        apiClient.sendRun(request);
+
+        pendingRunStore.save(request);
     }
 
     public void simulateRecovery() {
