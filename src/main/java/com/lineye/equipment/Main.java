@@ -6,11 +6,13 @@ import com.lineye.equipment.dto.CommandAckRequest;
 import com.lineye.equipment.dto.EquipmentCommand;
 import com.lineye.equipment.simulator.VirtualEquipment;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -44,12 +46,34 @@ public class Main {
 
                 //작업이 들어갔고, 종료되었다면
                 if(productionFuture != null && productionFuture.isDone()) {
-                    productionFuture.get();
-                    productionFuture = null;
+                    try {
+                        productionFuture.get();
+                    } catch (ExecutionException e) {
+                        Throwable cause = e.getCause();
+
+                        if(cause instanceof IOException) {
+                            System.out.println("[작업 오류] 체결 결과 처리 중 입출력 오류: " + cause);
+                        } else {
+                            throw e;
+                        }
+                    } finally {
+                        productionFuture = null;
+                    }
                 }
 
-                List<EquipmentCommand> commands =
-                        apiClient.getCommands("EQ-01");
+                List<EquipmentCommand> commands;
+
+                try{
+                    commands = apiClient.getCommands("EQ-01");
+                } catch (IOException e) {
+                    System.out.println(
+                            "[폴링 실패] " + e + " / 1초 후 다시 조회합니다."
+                    );
+
+                    Thread.sleep(1000);
+                    continue;
+                }
+
 
                 System.out.println("[폴링] 명령 조회 완료");
 
@@ -60,8 +84,7 @@ public class Main {
 
                     if (ack != null) {
 
-                        apiClient.sendAck(command.commandId(), ack);
-
+                        trySendAck(apiClient, command.commandId(), ack);
                         continue;
                     }
 
@@ -79,7 +102,7 @@ public class Main {
 
                     ack = equipment.executeCommand(command.command());
                     processedCommands.put(command.commandId(), ack);
-                    apiClient.sendAck(command.commandId(), ack);
+                    trySendAck(apiClient, command.commandId(), ack);
                 }
 
                 if(pendingStop != null && productionFuture == null) {
@@ -87,7 +110,7 @@ public class Main {
 
                     processedCommands.put(pendingStop.commandId(), ack);
 
-                    apiClient.sendAck(pendingStop.commandId(), ack);
+                    trySendAck(apiClient, pendingStop.commandId(), ack);
 
                     pendingStop = null;
                 }
@@ -106,5 +129,19 @@ public class Main {
         }
 
 
+    }
+
+    private static void trySendAck(
+            EquipmentApiClient apiClient,
+            String commandId,
+            CommandAckRequest ack
+    ) throws InterruptedException {
+        try {
+            apiClient.sendAck(commandId, ack);
+        } catch (IOException e) {
+            System.err.println(
+                    "[ACK 전송 실패] 명령 ID: " + commandId + " / " + e
+            );
+        }
     }
 }
