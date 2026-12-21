@@ -13,6 +13,7 @@ import java.util.Random;
 
 import com.lineye.equipment.data.SequenceStore;
 import com.lineye.equipment.dto.CommandAckRequest;
+import com.lineye.equipment.dto.EquipmentCommand;
 import com.lineye.equipment.dto.StepRequest;
 import com.lineye.equipment.dto.TighteningRunRequest;
 
@@ -42,6 +43,9 @@ public class VirtualEquipment {
     private final EquipmentApiClient apiClient;
 
     private String state = "STOPPED";
+
+    private String testSessionId;
+    private int remainingTestRuns;
 
     public VirtualEquipment(String machineId, RunRepository repository, double faultProbability, EquipmentApiClient apiClient) throws IOException{
 
@@ -87,6 +91,17 @@ public class VirtualEquipment {
         }
 
         System.out.println("제품 생산 완료: " + productId);
+
+        if (isTesting()) {
+            remainingTestRuns -= 2;
+
+            if (remainingTestRuns == 0) {
+                state = "STOPPED";
+                testSessionId = null;
+
+                System.out.println("[시험 생산 완료]");
+            }
+        }
     }
 
     public void sendPendingRuns() throws IOException, InterruptedException {
@@ -224,7 +239,8 @@ public class VirtualEquipment {
                 productId,
                 sequenceStore.next(),
                 run.get("position").asText(),
-                "PRODUCTION",
+                isTesting() ? "TEST" : "PRODUCTION",
+                testSessionId,
                 startedAt,
                 endedAt,
                 run.get("result").asText(),
@@ -245,15 +261,19 @@ public class VirtualEquipment {
     }
 
     public boolean isRunning() {
-        return "RUNNING".equals(state);
+        return "RUNNING".equals(state) || "TEST_RUNNING".equals(state);
     }
 
-    public CommandAckRequest executeCommand(String command) {
+    public boolean isTesting() {
+        return "TEST_RUNNING".equals(state);
+    }
+
+    public CommandAckRequest executeCommand(EquipmentCommand command) {
 
         String status = "APPLIED";
         String reason = null;
 
-        switch (command) {
+        switch (command.command()) {
 
             case "START" -> {
                 if ("STOPPED".equals(state)) {
@@ -264,9 +284,32 @@ public class VirtualEquipment {
                 }
             }
 
+            case "TEST" -> {
+                int targetCount = command.targetCount() == null
+                        ? 10 : command.targetCount();
+
+                if (!"STOPPED".equals(state)) {
+                    status = "FAILED";
+                    reason = "정지된 설비만 시험 가동할 수 있습니다.";
+                } else if (command.testSessionId() == null
+                        || command.testSessionId().isBlank()) {
+                    status = "FAILED";
+                    reason = "시험 세션 ID가 필요합니다.";
+                } else if (targetCount <= 0 || targetCount % 2 != 0) {
+                    status = "FAILED";
+                    reason = "시험 체결 수량은 양의 짝수여야 합니다.";
+                } else {
+                    state = "TEST_RUNNING";
+                    testSessionId = command.testSessionId();
+                    remainingTestRuns = targetCount;
+                }
+            }
+
             case "STOP" -> {
-                if ("RUNNING".equals(state)) {
+                if (isRunning()) {
                     state = "STOPPED";
+                    testSessionId = null;
+                    remainingTestRuns = 0;
                 } else {
                     status = "FAILED";
                     reason = "이미 중단된 설비입니다.";
@@ -278,9 +321,6 @@ public class VirtualEquipment {
                 reason = "지원하지 않는 명령입니다.";
             }
         }
-
-        System.out.println("명령: " + command);
-        System.out.println("현재 가동 상태: " + state);
 
         return new CommandAckRequest(
                 status,
