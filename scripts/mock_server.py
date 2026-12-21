@@ -57,6 +57,10 @@ class MockHandler(BaseHTTPRequestHandler):
                 "command": data["command"]
             }
 
+            if command["command"] == "TEST":
+                command["testSessionId"] = str(uuid.uuid4())
+                command["targetCount"] = data.get("targetCount", 10)
+
             pending_commands.append(command)
 
             print("명령 등록:", command)

@@ -1,5 +1,7 @@
 package com.lineye.equipment.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 import java.util.List;
 
 public record TighteningRunRequest(
@@ -9,6 +11,7 @@ public record TighteningRunRequest(
         long sequence,
         String position,
         String mode,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String testSessionId,
         String startedAt,
         String endedAt,
         String result,

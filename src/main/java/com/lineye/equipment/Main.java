@@ -1,6 +1,7 @@
 package com.lineye.equipment;
 
 import com.lineye.equipment.client.EquipmentApiClient;
+import com.lineye.equipment.data.CommandAckStore;
 import com.lineye.equipment.data.RunRepository;
 import com.lineye.equipment.dto.CommandAckRequest;
 import com.lineye.equipment.dto.EquipmentCommand;
@@ -8,7 +9,6 @@ import com.lineye.equipment.simulator.VirtualEquipment;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +21,16 @@ public class Main {
 
     public static void main(String[] args) throws Exception {
 
+        if (args.length != 0 && args.length != 3) {
+            throw new IllegalArgumentException(
+                    "실행 인자: <machineId> <baseUrl> <apiKey>"
+            );
+        }
+
+        String machineId = args.length == 0 ? "EQ-01" : args[0];
+        String baseUrl = args.length == 0 ? "http://localhost:8081" : args[1];
+        String apiKey = args.length == 0 ? "mock-key" : args[2];
+
         RunRepository repository = new RunRepository(
                 Path.of("data/processed/runs.json"),
                 Path.of("data/processed/pools.json")
@@ -28,14 +38,18 @@ public class Main {
 
         EquipmentApiClient apiClient =
                 new EquipmentApiClient(
-                        "http://localhost:8081",
-                        "mock-key"
+                        baseUrl,
+                        apiKey
                 );
 
         VirtualEquipment equipment =
-                new VirtualEquipment("EQ-01", repository, 0, apiClient);
+                new VirtualEquipment(machineId, repository, 0, apiClient);
 
-        Map<String, CommandAckRequest> processedCommands = new HashMap<>();
+        CommandAckStore commandAckStore = new CommandAckStore(
+                Path.of("data/runtime", machineId + "-commands.json")
+        );
+
+        Map<String, CommandAckRequest> processedCommands = commandAckStore.loadAll();
 
         ExecutorService productionExecutor = Executors.newSingleThreadExecutor();
         Future<Void> productionFuture = null;
@@ -91,7 +105,7 @@ public class Main {
                 List<EquipmentCommand> commands;
 
                 try{
-                    commands = apiClient.getCommands("EQ-01");
+                    commands = apiClient.getCommands(machineId);
                 } catch (IOException e) {
                     System.out.println(
                             "[폴링 실패] " + e + " / 1초 후 다시 조회합니다."
@@ -127,15 +141,17 @@ public class Main {
                         continue;
                     }
 
-                    ack = equipment.executeCommand(command.command());
+                    ack = equipment.executeCommand(command);
                     processedCommands.put(command.commandId(), ack);
+                    commandAckStore.saveAll(processedCommands);
                     trySendAck(apiClient, command.commandId(), ack);
                 }
 
                 if(pendingStop != null && productionFuture == null) {
-                    CommandAckRequest ack = equipment.executeCommand(pendingStop.command());
+                    CommandAckRequest ack = equipment.executeCommand(pendingStop);
 
                     processedCommands.put(pendingStop.commandId(), ack);
+                    commandAckStore.saveAll(processedCommands);
 
                     trySendAck(apiClient, pendingStop.commandId(), ack);
 
