@@ -20,7 +20,6 @@ target/
 .env
 .env.*
 !.env.example
-config/equipment.local.json
 
 # Logs
 *.log

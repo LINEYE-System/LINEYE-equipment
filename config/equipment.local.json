@@ -1,0 +1,14 @@
+{
+  "baseUrl": "http://localhost:8080",
+  "runtimeDirectory": "data/runtime",
+  "machines": [
+    { "machineId": "M01", "apiKey": "YW-BNU49DTBoQy89Hm5YqZjmTjGeho9vVu3Xrr4grBM", "initialSequence": 0 },
+    { "machineId": "M02", "apiKey": "SWLV6Ay8umivcRnsCZ2eheDS051dobAyUZ-DCWXtQ44", "initialSequence": 0 },
+    { "machineId": "M03", "apiKey": "w4gvfftcwFQ-y2or5-nONVBhrIs4YCvCtx-SEofpIAw", "initialSequence": 0 },
+    { "machineId": "M04", "apiKey": "U4T-2s2_YZCIG429CrEz5fPoNCPBL9yUFQMEFdtVPBc", "initialSequence": 0 },
+    { "machineId": "M05", "apiKey": "tPYNm5CMnbpgR_6yq_nCDDP0Py7WZvch5laqRcdmG6Q", "initialSequence": 0 },
+    { "machineId": "M06", "apiKey": "m7jLScAHIp7T_lC8PaihGv3Zp2gGqaAFkMToYpy9T9M", "initialSequence": 0 },
+    { "machineId": "M07", "apiKey": "hqoMz-AG8y5Br1e1UaELtFQBnsfa9bWAOsoxQoyq3ck", "initialSequence": 0 },
+    { "machineId": "M08", "apiKey": "o2gwYx9ynwhSNT9nPx0JuaX-tLxAyYUDXhwzIFuGQNA", "initialSequence": 0 }
+  ]
+}
