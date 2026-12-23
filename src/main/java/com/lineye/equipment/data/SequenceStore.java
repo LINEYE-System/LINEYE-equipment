@@ -10,6 +10,12 @@ public class SequenceStore {
     private long sequence;
 
     public SequenceStore(Path filePath) throws IOException {
+        this(filePath, 0);
+    }
+
+    public SequenceStore(Path filePath, long initialSequence) throws IOException {
+
+        if (initialSequence < 0) throw new IllegalArgumentException("초기 순번은 0 이상이어야 합니다.");
 
         this.filePath = filePath;
 
@@ -20,7 +26,8 @@ public class SequenceStore {
                     Files.readString(filePath).trim()
             );
         } else {
-            sequence = 0;
+            sequence = initialSequence;
+            Files.writeString(filePath, String.valueOf(sequence));
         }
     }
 
