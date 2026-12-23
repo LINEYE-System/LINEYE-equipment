@@ -1,0 +1,14 @@
+{
+  "baseUrl": "http://localhost:8080",
+  "runtimeDirectory": "data/runtime",
+  "machines": [
+    { "machineId": "M01", "apiKey": "REPLACE_WITH_M01_KEY", "initialSequence": 0 },
+    { "machineId": "M02", "apiKey": "REPLACE_WITH_M02_KEY", "initialSequence": 0 },
+    { "machineId": "M03", "apiKey": "REPLACE_WITH_M03_KEY", "initialSequence": 0 },
+    { "machineId": "M04", "apiKey": "REPLACE_WITH_M04_KEY", "initialSequence": 0 },
+    { "machineId": "M05", "apiKey": "REPLACE_WITH_M05_KEY", "initialSequence": 0 },
+    { "machineId": "M06", "apiKey": "REPLACE_WITH_M06_KEY", "initialSequence": 0 },
+    { "machineId": "M07", "apiKey": "REPLACE_WITH_M07_KEY", "initialSequence": 0 },
+    { "machineId": "M08", "apiKey": "REPLACE_WITH_M08_KEY", "initialSequence": 0 }
+  ]
+}

@@ -46,8 +46,8 @@ public class EquipmentApiClient {
             );
         }
 
-        System.out.println("전송 성공: " + response.statusCode());
-        System.out.println(response.body());
+        System.out.println("[" + request.machineId() + "] 전송 성공: " + response.statusCode()
+                + " / 순번: " + request.sequence());
     }
 
     public List<EquipmentCommand> getCommands(String machineId)

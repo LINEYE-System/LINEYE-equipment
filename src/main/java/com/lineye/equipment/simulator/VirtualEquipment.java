@@ -48,6 +48,11 @@ public class VirtualEquipment {
     private int remainingTestRuns;
 
     public VirtualEquipment(String machineId, RunRepository repository, double faultProbability, EquipmentApiClient apiClient) throws IOException{
+        this(machineId, repository, faultProbability, apiClient, Path.of("data/runtime"), 0);
+    }
+
+    public VirtualEquipment(String machineId, RunRepository repository, double faultProbability,
+                            EquipmentApiClient apiClient, Path runtimeRoot, long initialSequence) throws IOException {
 
         if (faultProbability < 0 || faultProbability > 1) {
             throw new IllegalArgumentException(
@@ -60,10 +65,10 @@ public class VirtualEquipment {
         this.faultProbability = faultProbability;
         this.faultConditions = repository.getFaultConditions();
         this.sequenceStore = new SequenceStore(
-                Path.of("data/runtime", machineId + "-sequence.txt")
+                runtimeRoot.resolve(machineId + "-sequence.txt"), initialSequence
         );
         this.pendingRunStore = new PendingRunStore(
-                Path.of("data/runtime/pending", machineId)
+                runtimeRoot.resolve("pending").resolve(machineId)
         );
         this.apiClient = apiClient;
     }
@@ -78,8 +83,7 @@ public class VirtualEquipment {
 
         String productId = "P-" + UUID.randomUUID();
 
-        System.out.println("제품 생산 시작: " + productId);
-        System.out.println("현재 실험 조건: " + condition);
+        log("제품 생산 시작: " + productId + " / 조건: " + condition);
 
         // 왼쪽 먼저, 오른쪽 나중에 체결
         for (String position : List.of("L", "R")) {
@@ -90,7 +94,7 @@ public class VirtualEquipment {
             }
         }
 
-        System.out.println("제품 생산 완료: " + productId);
+        log("제품 생산 완료: " + productId);
 
         if (isTesting()) {
             remainingTestRuns -= 2;
@@ -99,7 +103,7 @@ public class VirtualEquipment {
                 state = "STOPPED";
                 testSessionId = null;
 
-                System.out.println("[시험 생산 완료]");
+                log("시험 생산 완료");
             }
         }
     }
@@ -109,7 +113,7 @@ public class VirtualEquipment {
                 pendingRunStore.loadAll();
 
         for (TighteningRunRequest request : pendingRuns) {
-            System.out.println(
+            log(
                     "[저장 결과 전송] 순번: " + request.sequence()
                             + " / eventId: " + request.eventId()
             );
@@ -126,7 +130,7 @@ public class VirtualEquipment {
         String startedAt = OffsetDateTime.now().toString();
         String position = run.get("position").asText();
 
-        System.out.println("체결 시작: " + position);
+        log("체결 시작: " + position);
 
         long elapsedMs = 0;
 
@@ -138,7 +142,7 @@ public class VirtualEquipment {
 
             long durationMs = Math.round(timeSec * 1000);
 
-            System.out.println("현재 단계: " + name);
+            log("현재 단계: " + name);
 
             Thread.sleep(durationMs);
 
@@ -160,10 +164,8 @@ public class VirtualEquipment {
                 endedAt
         );
 
-        System.out.println("체결 완료: " + position);
-        System.out.println(mapper.valueToTree(request).toPrettyString());
-
         pendingRunStore.save(request);
+        log("체결 완료·로컬 저장: " + position + " / 순번: " + request.sequence() + " / 제품: " + productId);
     }
 
     public void simulateRecovery() {
@@ -172,7 +174,7 @@ public class VirtualEquipment {
 
         this.normalProductsRemaining = 3;
 
-        System.out.println("[정상 복구] " + machineId);
+        log("정상 복구");
     }
 
     private void checkFaultOccurrence() {
@@ -211,9 +213,13 @@ public class VirtualEquipment {
 
         this.condition = faultCondition;
 
-        System.out.println(
+        log(
                 "[이상 발생] " + machineId + ": " + condition
         );
+    }
+
+    private void log(String message) {
+        System.out.println("[" + machineId + "] " + message);
     }
 
     private TighteningRunRequest createRequest(
